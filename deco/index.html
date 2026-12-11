@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Déco maison</title>
+<meta name="claude:search" content="Une petite appli pour décorer une pièce. On choisit la couleur des murs et le sol, puis on ajoute et déplace des meubles à la souris ou au doigt. Elle ressemble à une maison de poupée vue de face, aux couleurs douces. Genre : planificateur de pièce, simulateur de déco intérieure.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: chaleureux, simple, ludique sans être enfantin
+   IDEA: une maison de poupée vue de face, qu'on meuble à la main
+   PICTURE: la pièce elle-même, grande, en haut
+   COLOUR and TYPE: blanc, encre brune, accent corail; Outfit
+   LAYOUT: pièce à gauche, boîte à outils à droite; empilé sur téléphone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#171513);--ink:light-dark(#1f1b18,#f2ece6);--mut:light-dark(#6c645d,#a99f96);--card:light-dark(#f5f1ec,#24201d);--line:light-dark(#e4ddd5,#3a3430);--acc:#e8553d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:20px max(3vw,16px) 12px;max-width:1400px;margin:auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;font-weight:700}
+.tools{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--mut)}button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:disabled{opacity:.4;cursor:default}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;padding:0 max(3vw,16px) 32px;max-width:1400px;margin:auto}
+.stage{border-radius:18px;overflow:hidden;background:#ddd;box-shadow:0 10px 30px rgba(0,0,0,.15);touch-action:none;align-self:start}
+#room{display:block;width:100%;height:auto;user-select:none}
+#room .it{cursor:grab}#room .it.sel{filter:drop-shadow(0 0 6px var(--acc))}
+aside{display:flex;flex-direction:column;gap:14px}
+.box{background:var(--card);border-radius:16px;padding:14px 16px}
+.box h2{font-size:16px;margin:0 0 10px;font-weight:600}
+.sw{display:flex;flex-wrap:wrap;gap:8px}
+.sw button{width:40px;min-height:40px;padding:0;border-radius:50%;border:3px solid transparent;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.sw button.on{border-color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cat button{height:auto;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px}
+.cat svg{width:100%;height:52px}
+.hint{color:var(--mut);font-size:14px;margin:0}
+#selbox[hidden]{display:none}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){header{padding-top:14px}.cat{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ma pièce</h1>
+  <div class="tools">
+    <button id="undo" disabled>Annuler</button>
+    <button id="demo">Exemple</button>
+    <button id="clear">Vider</button>
+  </div>
+</header>
+<div class="wrap">
+  <div class="stage"><svg id="room" viewBox="0 0 1000 620" aria-label="La pièce à décorer"></svg></div>
+  <aside>
+    <div class="box" id="selbox" hidden>
+      <h2 id="seltitle">Objet</h2>
+      <div class="sw" id="selcol" style="margin-bottom:10px"></div>
+      <div class="row">
+        <button id="big">Plus grand</button>
+        <button id="small">Plus petit</button>
+        <button id="flip">Retourner</button>
+        <button id="front">Devant</button>
+        <button id="del" class="main">Supprimer</button>
+      </div>
+    </div>
+    <div class="box"><h2>Ajouter un objet</h2><div class="cat" id="cat"></div></div>
+    <div class="box"><h2>Couleur des murs</h2><div class="sw" id="walls"></div></div>
+    <div class="box"><h2>Sol</h2><div class="row" id="floors"></div></div>
+    <p class="hint">Glissez les objets pour les déplacer. Touchez-en un pour le changer. Tout est gardé sur cet appareil.</p>
+  </aside>
+</div>
+<script>
+{
+const WALLS=['#f3ede4','#dfe8e3','#e9dccb','#cfdbe6','#f1d6cc','#8ea89a','#3f4d5c','#c9b79c'];
+const COLS=['#c96f53','#6f8f7a','#3d5a80','#e0b04a','#8a6a8f','#efe7dc','#4a4440','#d98f9c'];
+const FLOORS={parquet:'Parquet',carreaux:'Carrelage',moquette:'Moquette',beton:'Béton'};
+const N={canape:'Canapé',fauteuil:'Fauteuil',table:'Table basse',lampe:'Lampadaire',plante:'Plante',tapis:'Tapis',cadre:'Tableau',miroir:'Miroir',etagere:'Étagère',buffet:'Buffet',suspension:'Suspension',chaise:'Chaise'};
+const BACK={tapis:1,cadre:1,miroir:1,suspension:1};
+const sh=(c,a)=>{const n=parseInt(c.slice(1),16);let r=n>>16,g=n>>8&255,b=n&255;const f=v=>Math.max(0,Math.min(255,Math.round(a<0?v*(1+a):v+(255-v)*a)));return'#'+((1<<24)|(f(r)<<16)|(f(g)<<8)|f(b)).toString(16).slice(1)};
+const D={
+ canape:c=>`<ellipse cx="0" cy="2" rx="160" ry="10" fill="#000" opacity=".18"/><rect x="-140" y="-18" width="8" height="18" fill="#3b2f27"/><rect x="132" y="-18" width="8" height="18" fill="#3b2f27"/><rect x="-140" y="-130" width="280" height="80" rx="22" fill="${sh(c,-.12)}"/><rect x="-150" y="-70" width="300" height="55" rx="16" fill="${c}"/><rect x="-128" y="-82" width="126" height="30" rx="12" fill="${sh(c,.12)}"/><rect x="2" y="-82" width="126" height="30" rx="12" fill="${sh(c,.12)}"/><rect x="-165" y="-100" width="40" height="85" rx="18" fill="${sh(c,-.05)}"/><rect x="125" y="-100" width="40" height="85" rx="18" fill="${sh(c,-.05)}"/><rect x="-90" y="-120" width="50" height="40" rx="10" fill="#efe2c8" transform="rotate(-8 -65 -100)"/>`,
+ fauteuil:c=>`<ellipse cy="2" rx="78" ry="8" fill="#000" opacity=".18"/><path d="M-55 -2 l-6 -16 M55 -2 l6 -16" stroke="#3b2f27" stroke-width="6"/><rect x="-55" y="-130" width="110" height="85" rx="26" fill="${sh(c,-.12)}"/><rect x="-62" y="-62" width="124" height="46" rx="14" fill="${c}"/><rect x="-78" y="-92" width="30" height="76" rx="14" fill="${sh(c,-.05)}"/><rect x="48" y="-92" width="30" height="76" rx="14" fill="${sh(c,-.05)}"/>`,
+ chaise:c=>`<ellipse cy="2" rx="40" ry="5" fill="#000" opacity=".15"/><path d="M-26 0 v-50 M26 0 v-50 M-26 -50 v-70 M26 -50 v-70" stroke="${sh(c,-.3)}" stroke-width="6"/><rect x="-30" y="-125" width="60" height="40" rx="8" fill="${c}"/><rect x="-34" y="-56" width="68" height="10" rx="4" fill="${c}"/>`,
+ table:c=>`<ellipse cy="2" rx="100" ry="8" fill="#000" opacity=".18"/><path d="M-70 0 v-40 M70 0 v-40" stroke="${sh(c,-.35)}" stroke-width="8"/><rect x="-95" y="-52" width="190" height="14" rx="7" fill="${c}"/><rect x="-30" y="-72" width="18" height="20" rx="3" fill="#fff" opacity=".9"/><circle cx="35" cy="-60" r="10" fill="#e8553d"/>`,
+ buffet:c=>`<ellipse cy="2" rx="120" ry="8" fill="#000" opacity=".16"/><path d="M-90 0 v-14 M90 0 v-14" stroke="#3b2f27" stroke-width="6"/><rect x="-110" y="-100" width="220" height="88" rx="6" fill="${c}"/><rect x="-100" y="-90" width="96" height="68" rx="4" fill="${sh(c,.1)}"/><rect x="4" y="-90" width="96" height="68" rx="4" fill="${sh(c,.1)}"/><circle cx="-12" cy="-56" r="3" fill="#333"/><circle cx="12" cy="-56" r="3" fill="#333"/><path d="M60 -100 q-10 -30 0 -50 q10 20 0 50" fill="#6f8f7a"/><rect x="-80" y="-126" width="40" height="26" rx="3" fill="#efe2c8"/>`,
+ lampe:c=>`<ellipse cy="2" rx="34" ry="5" fill="#000" opacity=".18"/><ellipse cy="-3" rx="26" ry="6" fill="#2e2a27"/><rect x="-3" y="-230" width="6" height="228" fill="#2e2a27"/><path d="M-40 -205 L-24 -270 L24 -270 L40 -205 Z" fill="${c}"/><ellipse cy="-205" rx="40" ry="6" fill="${sh(c,-.15)}"/><path d="M-40 -205 L-90 0 L90 0 L40 -205 Z" fill="#fff3c4" opacity=".12"/>`,
+ plante:c=>`<ellipse cy="2" rx="46" ry="6" fill="#000" opacity=".18"/><path d="M-34 -70 L34 -70 L26 0 L-26 0 Z" fill="${c}"/><rect x="-38" y="-76" width="76" height="10" rx="4" fill="${sh(c,-.1)}"/>${[-60,-30,0,25,55,-45,40].map((a,i)=>`<path d="M0 -72 q${a} -${60+i*12} ${a*1.4} -${110+i*14} q${-a*.2} ${50} ${-a*1.4} ${110+i*14}" fill="${i%2?'#4f7a52':'#6a9a62'}"/>`).join('')}`,
+ tapis:c=>`<ellipse cy="0" rx="210" ry="38" fill="${c}"/><ellipse cy="0" rx="180" ry="30" fill="none" stroke="${sh(c,.35)}" stroke-width="5"/><ellipse cy="0" rx="120" ry="18" fill="none" stroke="${sh(c,-.2)}" stroke-width="4" stroke-dasharray="10 8"/>`,
+ cadre:c=>`<rect x="-70" y="-110" width="140" height="110" fill="#000" opacity=".12" transform="translate(5 5)"/><rect x="-70" y="-110" width="140" height="110" fill="#2e2a27"/><rect x="-62" y="-102" width="124" height="94" fill="#fbf6ee"/><circle cx="-20" cy="-60" r="24" fill="${c}"/><rect x="0" y="-80" width="44" height="60" fill="${sh(c,-.3)}" opacity=".8"/><path d="M-62 -8 L-30 -40 L0 -20 L30 -50 L62 -8 Z" fill="${sh(c,.3)}"/>`,
+ miroir:c=>`<circle cx="4" cy="-56" r="58" fill="#000" opacity=".12"/><circle cy="-60" r="58" fill="${c}"/><circle cy="-60" r="48" fill="#cfe0e8"/><path d="M-26 -82 l22 -16 M-30 -60 l40 -30" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".7"/>`,
+ etagere:c=>`<ellipse cy="2" rx="90" ry="7" fill="#000" opacity=".16"/><rect x="-80" y="-280" width="160" height="280" fill="${sh(c,-.15)}"/><rect x="-70" y="-270" width="140" height="260" fill="${sh(c,-.4)}"/>${[0,1,2,3].map(i=>`<rect x="-72" y="${-205+i*65}" width="144" height="8" fill="${c}"/>`).join('')}${[['#c96f53',-60,-265,16,58],['#3d5a80',-42,-260,14,53],['#e0b04a',-26,-258,18,51],['#6f8f7a',20,-200,16,51],['#8a6a8f',38,-195,14,46],['#efe7dc',-50,-130,30,44],['#c96f53',10,-60,48,46]].map(b=>`<rect x="${b[1]}" y="${b[2]+5}" width="${b[3]}" height="${b[4]}" fill="${b[0]}"/>`).join('')}`,
+ suspension:c=>`<rect x="-2" y="-400" width="4" height="330" fill="#2e2a27"/><path d="M-50 -20 Q-50 -80 0 -80 Q50 -80 50 -20 Z" fill="${c}"/><ellipse cy="-18" rx="20" ry="8" fill="#fff6cf"/><path d="M-50 -20 L-130 140 L130 140 L50 -20 Z" fill="#fff3c4" opacity=".14"/>`
+};
+const BASEY={cadre:200,miroir:210,suspension:120};
+const svg=document.getElementById('room');
+let st={wall:'#f3ede4',floor:'parquet',items:[],n:1},sel=null,hist=[];
+try{const s=JSON.parse(localStorage.getItem('deco1')||'null');if(s&&Array.isArray(s.items))st=s}catch(e){}
+const save=()=>{try{localStorage.setItem('deco1',JSON.stringify(st))}catch(e){}};
+const snap=()=>{hist.push(JSON.stringify(st));if(hist.length>60)hist.shift();document.getElementById('undo').disabled=false};
+const defs=`<defs>
+<pattern id="parquet" width="160" height="30" patternUnits="userSpaceOnUse"><rect width="160" height="30" fill="#b8865a"/><rect width="80" height="14" fill="#c4935f"/><rect x="80" y="15" width="80" height="14" fill="#c4935f"/><rect x="40" y="15" width="40" height="14" fill="#ad7c50"/><path d="M0 14.5h160M0 29.5h160M80 0v15M40 15v15M120 15v15" stroke="#8d6440" stroke-width="1"/></pattern>
+<pattern id="carreaux" width="60" height="60" patternUnits="userSpaceOnUse"><rect width="60" height="60" fill="#ece8e1"/><rect width="30" height="30" fill="#d7d1c8"/><rect x="30" y="30" width="30" height="30" fill="#d7d1c8"/></pattern>
+<pattern id="moquette" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#a9a08f"/><circle cx="2" cy="2" r="1.2" fill="#b7ae9c"/><circle cx="6" cy="6" r="1.2" fill="#9a917f"/></pattern>
+<pattern id="beton" width="200" height="200" patternUnits="userSpaceOnUse"><rect width="200" height="200" fill="#9c9a95"/><circle cx="40" cy="60" r="30" fill="#a6a49f" opacity=".6"/><circle cx="150" cy="140" r="45" fill="#918f8a" opacity=".5"/></pattern>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9cc7e6"/><stop offset="1" stop-color="#e6f1f7"/></linearGradient>
+<linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset=".4" stop-color="#000" stop-opacity="0"/></linearGradient>
+<linearGradient id="light" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>`;
+function room(){
+ return defs+`<rect width="1000" height="430" fill="${st.wall}"/><rect width="1000" height="430" fill="url(#shade)"/>
+ <rect x="600" y="70" width="230" height="230" rx="4" fill="#fff"/><rect x="612" y="82" width="206" height="206" fill="url(#sky)"/>
+ <circle cx="770" cy="130" r="22" fill="#fff6cf"/><path d="M612 250 q60 -40 110 -10 q50 -30 96 0 v48 h-206z" fill="#b7d3b0"/>
+ <path d="M715 82v206M612 185h206" stroke="#fff" stroke-width="8"/><rect x="590" y="298" width="250" height="12" rx="3" fill="#fff"/>
+ <path d="M560 60 q-14 120 4 260 h40 q-10 -140 0 -260z" fill="${sh(st.wall,-.25)}" opacity=".85"/><path d="M870 60 q14 120 -4 260 h-40 q10 -140 0 -260z" fill="${sh(st.wall,-.25)}" opacity=".85"/>
+ <rect x="545" y="52" width="340" height="8" rx="4" fill="#3b2f27"/>
+ <path d="M600 310 L470 620 L1000 620 L1000 430 L840 310Z" fill="url(#light)"/>
+ <rect y="430" width="1000" height="190" fill="url(#${st.floor})"/>
+ <rect y="430" width="1000" height="190" fill="url(#shade)" opacity=".6"/>
+ <rect y="418" width="1000" height="14" fill="${sh(st.wall,.5)}"/><rect y="430" width="1000" height="2" fill="#000" opacity=".15"/>
+ <g id="items"></g>`;
+}
+function itemSVG(it){
+ return`<g class="it${it.id===sel?' sel':''}" data-id="${it.id}" transform="translate(${it.x} ${it.y}) scale(${it.s*it.f} ${it.s})">${D[it.t](it.c)}</g>`;
+}
+function draw(){
+ svg.innerHTML=room();
+ const ord=[...st.items].sort((a,b)=>(BACK[a.t]?0:1)-(BACK[b.t]?0:1)||(BACK[a.t]?0:a.y-b.y)||(a.z||0)-(b.z||0));
+ svg.querySelector('#items').innerHTML=ord.map(itemSVG).join('');
+ panel();save();
+}
+function panel(){
+ document.querySelectorAll('#walls button').forEach(b=>b.classList.toggle('on',b.dataset.c===st.wall));
+ document.querySelectorAll('#floors button').forEach(b=>b.classList.toggle('on',b.dataset.f===st.floor));
+ const it=st.items.find(i=>i.id===sel),box=document.getElementById('selbox');
+ box.hidden=!it;if(!it)return;
+ document.getElementById('seltitle').textContent=N[it.t];
+ document.querySelectorAll('#selcol button').forEach(b=>b.classList.toggle('on',b.dataset.c===it.c));
+}
+document.getElementById('walls').innerHTML=WALLS.map(c=>`<button data-c="${c}" style="background:${c}" aria-label="Mur ${c}"></button>`).join('');
+document.getElementById('floors').innerHTML=Object.entries(FLOORS).map(([k,v])=>`<button data-f="${k}">${v}</button>`).join('');
+document.getElementById('selcol').innerHTML=COLS.map(c=>`<button data-c="${c}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join('');
+const DEFC={canape:'#3d5a80',fauteuil:'#e0b04a',chaise:'#c96f53',table:'#a8774f',buffet:'#efe7dc',lampe:'#efe7dc',plante:'#c96f53',tapis:'#d98f9c',cadre:'#e0b04a',miroir:'#e0b04a',etagere:'#a8774f',suspension:'#4a4440'};
+const VB={canape:'-170 -140 340 150',fauteuil:'-85 -140 170 150',chaise:'-60 -130 120 140',table:'-100 -80 200 90',buffet:'-120 -150 240 160',lampe:'-60 -280 120 290',plante:'-90 -220 180 230',tapis:'-215 -60 430 120',cadre:'-80 -120 160 130',miroir:'-70 -125 140 130',etagere:'-95 -290 190 300',suspension:'-60 -110 120 120'};
+document.getElementById('cat').innerHTML=Object.keys(D).map(t=>`<button data-t="${t}"><svg viewBox="${VB[t]}">${D[t](DEFC[t])}</svg>${N[t]}</button>`).join('');
+function add(t,x,y,s,c){const it={id:st.n++,t,x:x??(300+Math.random()*400|0),y:y??(BASEY[t]||560),s:s||1,f:1,c:c||DEFC[t],z:st.n};st.items.push(it);return it}
+document.getElementById('cat').onclick=e=>{const b=e.target.closest('button');if(!b)return;snap();sel=add(b.dataset.t).id;draw()};
+document.getElementById('walls').onclick=e=>{const b=e.target.closest('button');if(!b)return;snap();st.wall=b.dataset.c;draw()};
+document.getElementById('floors').onclick=e=>{const b=e.target.closest('button');if(!b)return;snap();st.floor=b.dataset.f;draw()};
+document.getElementById('selcol').onclick=e=>{const b=e.target.closest('button'),it=st.items.find(i=>i.id===sel);if(!b||!it)return;snap();it.c=b.dataset.c;draw()};
+const act=f=>()=>{const it=st.items.find(i=>i.id===sel);if(!it)return;snap();f(it);draw()};
+document.getElementById('big').onclick=act(it=>it.s=Math.min(2.2,+(it.s*1.15).toFixed(3)));
+document.getElementById('small').onclick=act(it=>it.s=Math.max(.4,+(it.s/1.15).toFixed(3)));
+document.getElementById('flip').onclick=act(it=>it.f*=-1);
+document.getElementById('front').onclick=act(it=>it.z=++st.n);
+document.getElementById('del').onclick=act(it=>{st.items=st.items.filter(i=>i!==it);sel=null});
+document.getElementById('undo').onclick=()=>{const p=hist.pop();if(p){st=JSON.parse(p);sel=null;draw()}document.getElementById('undo').disabled=!hist.length};
+document.getElementById('clear').onclick=()=>{if(!st.items.length)return;snap();st.items=[];sel=null;draw()};
+function demo(){st={wall:'#dfe8e3',floor:'parquet',items:[],n:1};
+ add('tapis',430,560,1,'#d98f9c');add('cadre',280,200,1,'#e0b04a');
+ add('suspension',430,120,1,'#4a4440');add('etagere',110,520,1,'#a8774f');add('canape',360,500,1,'#3d5a80');
+ add('table',430,585,1,'#a8774f');add('fauteuil',660,560,1,'#e0b04a').f=-1;add('lampe',890,530,1,'#efe7dc');add('plante',940,600,1.1,'#c96f53');}
+document.getElementById('demo').onclick=()=>{snap();demo();sel=null;draw()};
+let drag=null;
+const pt=e=>{const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse())};
+svg.addEventListener('pointerdown',e=>{
+ const g=e.target.closest('.it');
+ if(!g){if(sel){sel=null;draw()}return}
+ const it=st.items.find(i=>i.id==g.dataset.id),p=pt(e);
+ const before=JSON.stringify(st);sel=it.id;draw();
+ drag={it,dx:p.x-it.x,dy:p.y-it.y,before,moved:false};svg.setPointerCapture(e.pointerId);e.preventDefault();
+});
+svg.addEventListener('pointermove',e=>{
+ if(!drag)return;const p=pt(e),it=drag.it;
+ it.x=Math.round(Math.max(0,Math.min(1000,p.x-drag.dx)));it.y=Math.round(Math.max(40,Math.min(618,p.y-drag.dy)));drag.moved=true;
+ const g=svg.querySelector(`.it[data-id="${it.id}"]`);if(g)g.setAttribute('transform',`translate(${it.x} ${it.y}) scale(${it.s*it.f} ${it.s})`);
+});
+const end=()=>{if(!drag)return;if(drag.moved){hist.push(drag.before);document.getElementById('undo').disabled=false;draw()}drag=null};
+svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);
+document.addEventListener('keydown',e=>{
+ if(e.target.closest('input,textarea'))return;
+ const it=st.items.find(i=>i.id===sel);if(!it)return;
+ if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();document.getElementById('del').click();return}
+ const m={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]}[e.key];
+ if(m){e.preventDefault();snap();it.x=Math.max(0,Math.min(1000,it.x+m[0]));it.y=Math.max(40,Math.min(618,it.y+m[1]));draw()}
+});
+if(!st.items.length&&!localStorage.getItem('deco1'))demo();
+draw();
+}
+</script>
+</body>
+</html>
